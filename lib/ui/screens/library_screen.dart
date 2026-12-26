@@ -304,10 +304,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               ListTile(
                 leading: const Icon(Icons.system_update_rounded,
                     color: AppColors.electricCyan),
-                title: const Text('Pembaruan Aplikasi'),
-                subtitle: const Text(
-                  'Versi terpasang: v${UpdateService.currentVersion}+${UpdateService.currentBuildNumber}',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                title: const Text('Cek Pembaruan'),
+                subtitle: FutureBuilder<String>(
+                  future: sl<UpdateService>().getCurrentVersion(),
+                  builder: (_, snap) => Text(
+                    'Versi terpasang: v${snap.data ?? '1.0.0'}',
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _showUpdateDialog(context),
@@ -435,13 +441,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   value: progress,
                   color: AppColors.electricCyan,
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  '${((progress ?? 0) * 100).toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                    color: AppColors.electricCyan,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tutup'),
+              child: const Text('Nanti'),
             ),
             if (foundUpdate == null)
               ElevatedButton(
@@ -457,12 +472,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                               .saveManifestUrl(urlController.text);
                           final info = await updateService
                               .checkForUpdate(urlController.text);
+                          final currentVer =
+                              await updateService.getCurrentVersion();
                           setDialogState(() {
                             checking = false;
                             foundUpdate = info;
                             statusMsg = info == null
-                                ? 'Aplikasi sudah versi terbaru (v${UpdateService.currentVersion}).'
-                                : 'Tersedia v${info.version}+${info.buildNumber}\n${info.changelog}';
+                                ? 'Aplikasi sudah versi terbaru (v$currentVer).'
+                                : 'Tersedia v${info.version}\n${info.changelog}';
                           });
                         } catch (e) {
                           setDialogState(() {
@@ -501,7 +518,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   backgroundColor: AppColors.emeraldMint,
                   foregroundColor: AppColors.obsidianBlack,
                 ),
-                child: const Text('Unduh & Pasang'),
+                child: const Text('Update Sekarang'),
               ),
           ],
         ),

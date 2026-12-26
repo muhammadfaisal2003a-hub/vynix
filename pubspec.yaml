@@ -59,6 +59,8 @@ dependencies:
   url_launcher: ^6.3.3
   file_picker: ^13.6.0
   rxdart: ^0.28.0
+  open_filex: ^5.0.0
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

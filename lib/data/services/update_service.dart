@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,20 +21,29 @@ class UpdateInfo {
 }
 
 class UpdateService {
-  static const String currentVersion = '1.0.0';
-  static const int currentBuildNumber = 1;
+  static const String defaultGithubUrl = 'https://github.com';
   static const String _manifestUrlKey = 'update_manifest_url';
-  static const MethodChannel _channel = MethodChannel(
-    'com.mfaisal.music.obsidian_music/updater',
-  );
 
   final Dio _dio;
 
   UpdateService(this._dio);
 
+  Future<String> getCurrentVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return info.version;
+    } catch (_) {
+      return '1.0.0';
+    }
+  }
+
   Future<String> getSavedManifestUrl() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_manifestUrlKey) ?? '';
+    final saved = prefs.getString(_manifestUrlKey);
+    if (saved == null || saved.trim().isEmpty) {
+      return defaultGithubUrl;
+    }
+    return saved;
   }
 
   Future<void> saveManifestUrl(String url) async {
@@ -41,19 +51,44 @@ class UpdateService {
     await prefs.setString(_manifestUrlKey, url.trim());
   }
 
+  String _normalizeGithubReleaseApiUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.contains('api.github.com/repos/')) {
+      return trimmed;
+    }
+    final match = RegExp(
+      r'https?://github\.com/([^/]+)/([^/]+)',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (match != null) {
+      final owner = match.group(1)!;
+      final repo = match.group(2)!.replaceAll('.git', '');
+      return 'https://api.github.com/repos/$owner/$repo/releases/latest';
+    }
+    return trimmed;
+  }
+
   Future<UpdateInfo?> checkForUpdate(String manifestUrl) async {
     final trimmed = manifestUrl.trim();
-    if (trimmed.isEmpty) {
-      throw Exception('URL manifest pembaruan belum diatur.');
+    if (trimmed.isEmpty || trimmed == defaultGithubUrl) {
+      return null;
     }
 
-    final response = await _dio.get<Map<String, dynamic>>(trimmed);
+    final currentVer = await getCurrentVersion();
+    final apiUrl = _normalizeGithubReleaseApiUrl(trimmed);
+    final response = await _dio.get<Map<String, dynamic>>(
+      apiUrl,
+      options: Options(
+        headers: {'Accept': 'application/vnd.github+json'},
+        receiveTimeout: const Duration(seconds: 12),
+      ),
+    );
     final data = response.data;
     if (data == null) return null;
 
-    // Support both custom JSON and GitHub Releases API format
     if (data.containsKey('tag_name')) {
-      final tag = (data['tag_name'] as String? ?? '').replaceFirst('v', '');
+      final tag = (data['tag_name'] as String? ?? '')
+          .replaceFirst(RegExp(r'^v', caseSensitive: false), '');
       final assets = (data['assets'] as List<dynamic>? ?? []);
       String? apkUrl;
       for (final asset in assets) {
@@ -65,10 +100,10 @@ class UpdateService {
         }
       }
       if (apkUrl == null) return null;
-      if (_isNewerVersion(tag, currentVersion)) {
+      if (_isNewerVersion(tag, currentVer)) {
         return UpdateInfo(
           version: tag,
-          buildNumber: currentBuildNumber + 1,
+          buildNumber: 0,
           apkUrl: apkUrl,
           changelog: (data['body'] as String? ?? 'Pembaruan tersedia.'),
         );
@@ -76,14 +111,14 @@ class UpdateService {
       return null;
     }
 
-    final remoteVersion = data['version'] as String? ?? currentVersion;
-    final remoteBuild = (data['buildNumber'] as num?)?.toInt() ?? currentBuildNumber;
+    final remoteVersion = (data['version'] as String? ?? currentVer)
+        .replaceFirst(RegExp(r'^v', caseSensitive: false), '');
+    final remoteBuild = (data['buildNumber'] as num?)?.toInt() ?? 0;
     final apkUrl = data['apkUrl'] as String? ?? '';
     final changelog = data['changelog'] as String? ?? 'Pembaruan tersedia.';
 
     if (apkUrl.isEmpty) return null;
-    if (remoteBuild > currentBuildNumber ||
-        _isNewerVersion(remoteVersion, currentVersion)) {
+    if (_isNewerVersion(remoteVersion, currentVer)) {
       return UpdateInfo(
         version: remoteVersion,
         buildNumber: remoteBuild,
@@ -112,7 +147,7 @@ class UpdateService {
     void Function(double progress)? onProgress,
   }) async {
     final dir = await getTemporaryDirectory();
-    final filePath = '${dir.path}/obsidian_music_update.apk';
+    final filePath = '${dir.path}/vynix_update.apk';
     final file = File(filePath);
     if (await file.exists()) {
       await file.delete();
@@ -121,6 +156,7 @@ class UpdateService {
     await _dio.download(
       apkUrl,
       filePath,
+      options: Options(receiveTimeout: const Duration(minutes: 5)),
       onReceiveProgress: (received, total) {
         if (total > 0 && onProgress != null) {
           onProgress(received / total);
@@ -144,6 +180,12 @@ class UpdateService {
   }
 
   Future<void> installApkFile(String path) async {
-    await _channel.invokeMethod<bool>('installApk', {'path': path});
+    final res = await OpenFilex.open(
+      path,
+      type: 'application/vnd.android.package-archive',
+    );
+    if (res.type != ResultType.done) {
+      throw Exception('Gagal membuka installer APK: ${res.message}');
+    }
   }
 }

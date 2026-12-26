@@ -41,9 +41,9 @@ Future<void> setupServiceLocator() async {
   sl.registerSingleton<BackupService>(BackupService(storage));
   sl.registerSingleton<UpdateService>(UpdateService(dio));
 
-  final proxy = LocalStreamProxy();
+  final proxy = LocalAudioProxyServer();
   await proxy.start();
-  sl.registerSingleton<LocalStreamProxy>(proxy);
+  sl.registerSingleton<LocalAudioProxyServer>(proxy);
 
   final audioHandler = await AudioService.init(
     builder: () => ObsidianAudioHandler(resolver, storage, proxy),

@@ -15,7 +15,7 @@ class ObsidianAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
   final AudioResolverService _resolver;
   final StorageService _storage;
-  final LocalStreamProxy _proxy;
+  final LocalAudioProxyServer _proxy;
 
   late final AndroidEqualizer _equalizer;
   late final AudioPlayer _player;
@@ -256,9 +256,9 @@ class ObsidianAudioHandler extends BaseAudioHandler
         )) {
           try {
             _streamSourceSubject.add(candidate.sourceLabel);
-            final proxiedUrl = await _proxy.registerStream(
+            final proxiedUrl = await _proxy.buildProxyUrl(
               candidate.url,
-              headers: candidate.headers,
+              userAgent: candidate.headers?['User-Agent'],
             );
             await _player.setAudioSource(
               AudioSource.uri(Uri.parse(proxiedUrl)),
@@ -307,9 +307,9 @@ class ObsidianAudioHandler extends BaseAudioHandler
         )) {
           try {
             _streamSourceSubject.add(candidate.sourceLabel);
-            final proxiedUrl = await _proxy.registerStream(
+            final proxiedUrl = await _proxy.buildProxyUrl(
               candidate.url,
-              headers: candidate.headers,
+              userAgent: candidate.headers?['User-Agent'],
             );
             await _player.setAudioSource(
               AudioSource.uri(Uri.parse(proxiedUrl)),

@@ -17,6 +17,7 @@ import '../../data/services/storage_service.dart';
 import '../../providers/app_providers.dart';
 import '../widgets/adaptive_mesh_background.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/lyric_card_sheet.dart';
 
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
@@ -131,7 +132,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen>
                               setState(() => _activeTab = idx),
                           children: [
                             _buildArtworkTab(song, isPlaying),
-                            _buildLyricsView(position, handler),
+                            _buildLyricsView(song, position, handler),
                             _buildVisualizerTab(song, isPlaying),
                           ],
                         ),
@@ -594,8 +595,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen>
     );
   }
 
-  Widget _buildLyricsView(Duration position, ObsidianAudioHandler handler) {
+  Widget _buildLyricsView(
+    SongModel song,
+    Duration position,
+    ObsidianAudioHandler handler,
+  ) {
     final lyricsAsync = ref.watch(currentLyricsProvider);
+    final accentBg =
+        ref.watch(adaptiveColorProvider).value ?? AppColors.midnightTeal;
+
     return lyricsAsync.when(
       loading: () => const Center(
         child: CircularProgressIndicator(color: AppColors.electricCyan),
@@ -616,18 +624,63 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen>
           );
         }
 
-        if (!result.hasSynced && result.plainLyrics != null) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Text(
-              result.plainLyrics!,
-              style: const TextStyle(
-                fontSize: 18,
-                height: 1.7,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+        final shareableLines = result.hasSynced
+            ? result.syncedLines
+            : (result.plainLyrics ?? '')
+                .split('\n')
+                .where((l) => l.trim().isNotEmpty)
+                .map((l) => LyricLine(timestamp: Duration.zero, text: l.trim()))
+                .toList();
+
+        Widget buildShareButton() => Padding(
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 4),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: shareableLines.isEmpty
+                      ? null
+                      : () {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (_) => LyricCardSheet(
+                              song: song,
+                              lines: shareableLines,
+                              accentBackground: accentBg,
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.style_rounded, size: 17),
+                  label: const Text('Share Lyric Card'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.electricCyan,
+                    side: const BorderSide(color: AppColors.electricCyan),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
               ),
-            ),
+            );
+
+        if (!result.hasSynced && result.plainLyrics != null) {
+          return Column(
+            children: [
+              buildShareButton(),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  child: Text(
+                    result.plainLyrics!,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      height: 1.7,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
         }
 
@@ -655,31 +708,40 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen>
           );
         }
 
-        return ListView.builder(
-          controller: _lyricsScrollController,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          itemCount: lines.length,
-          itemBuilder: (context, index) {
-            final LyricLine line = lines[index];
-            final isActive = index == activeIndex;
-            return GestureDetector(
-              onTap: () => handler.seek(line.timestamp),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 220),
-                  style: TextStyle(
-                    fontSize: isActive ? 22 : 17,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
-                    color: isActive
-                        ? AppColors.electricCyan
-                        : AppColors.textSecondary.withValues(alpha: 0.65),
-                  ),
-                  child: Text(line.text),
-                ),
+        return Column(
+          children: [
+            buildShareButton(),
+            Expanded(
+              child: ListView.builder(
+                controller: _lyricsScrollController,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                itemCount: lines.length,
+                itemBuilder: (context, index) {
+                  final LyricLine line = lines[index];
+                  final isActive = index == activeIndex;
+                  return GestureDetector(
+                    onTap: () => handler.seek(line.timestamp),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 220),
+                        style: TextStyle(
+                          fontSize: isActive ? 22 : 17,
+                          fontWeight:
+                              isActive ? FontWeight.w800 : FontWeight.w500,
+                          color: isActive
+                              ? AppColors.electricCyan
+                              : AppColors.textSecondary.withValues(alpha: 0.65),
+                        ),
+                        child: Text(line.text),
+                      ),
+                    ),
+                  );
+                },
               ),
-            );
-          },
+            ),
+          ],
         );
       },
     );

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/di/service_locator.dart';
+import '../../core/theme/app_theme.dart';
+import '../../data/services/update_service.dart';
 import '../../providers/app_providers.dart';
 import '../widgets/adaptive_mesh_background.dart';
 import '../widgets/floating_pill_nav.dart';
@@ -20,6 +23,94 @@ class _MainShellState extends ConsumerState<MainShell> {
   final PageController _pageController = PageController();
   int _currentIndex = 0;
   String? _exploreQuery;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAutoUpdate());
+  }
+
+  Future<void> _checkAutoUpdate() async {
+    try {
+      final service = sl<UpdateService>();
+      final url = await service.getSavedManifestUrl();
+      final info = await service.checkForUpdate(url);
+      if (info == null || !mounted) return;
+
+      double? progress;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            backgroundColor: AppColors.surfaceCard,
+            title: Text('Pembaruan Tersedia (v${info.version})'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  info.changelog,
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+                if (progress != null) ...[
+                  const SizedBox(height: 14),
+                  LinearProgressIndicator(
+                    value: progress,
+                    color: AppColors.electricCyan,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Mengunduh ${((progress ?? 0) * 100).toStringAsFixed(0)}%',
+                    style: const TextStyle(
+                      color: AppColors.electricCyan,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: progress != null ? null : () => Navigator.pop(ctx),
+                child: const Text('Nanti'),
+              ),
+              ElevatedButton(
+                onPressed: progress != null
+                    ? null
+                    : () async {
+                        setDialogState(() => progress = 0.02);
+                        try {
+                          await service.downloadAndInstall(
+                            info.apkUrl,
+                            onProgress: (p) =>
+                                setDialogState(() => progress = p),
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (e) {
+                          setDialogState(() => progress = null);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Gagal update: $e')),
+                            );
+                          }
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.emeraldMint,
+                  foregroundColor: AppColors.obsidianBlack,
+                ),
+                child: const Text('Update Sekarang'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
